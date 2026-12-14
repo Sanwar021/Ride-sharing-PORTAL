@@ -1,0 +1,12 @@
+{
+  "name": "andiamo-monorepo",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./web-*\" dev",
+    "build": "pnpm -r build",
+    "test:api": "cd backend && go test ./..."
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

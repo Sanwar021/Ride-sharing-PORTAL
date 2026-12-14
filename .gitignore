@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.pgdata/
+backend/bin/
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.log
+.DS_Store
+figma.zip
+playwright-report/
+test-results/

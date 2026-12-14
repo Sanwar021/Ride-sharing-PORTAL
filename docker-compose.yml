@@ -1,0 +1,22 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: andiamo-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-andiamo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-andiamo_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-andiamo}
+    ports:
+      - "${POSTGRES_PORT:-5435}:5432"
+    volumes:
+      - andiamo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-andiamo} -d ${POSTGRES_DB:-andiamo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  andiamo_pgdata:

@@ -1,0 +1,6 @@
+packages:
+  - "shared-ui"
+  - "web-customer"
+  - "web-driver"
+  - "web-admin"
+  - "web-partner"
