@@ -283,7 +283,10 @@ func (h *Handler) ChangeBooking(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = tx.Exec(r.Context(), `UPDATE bookings SET status = 'changed', updated_at = now() WHERE id = $1`, bid)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"pnr": pnr, "status": "changed", "change_fee_minor": changeFee})
 }
 
@@ -317,8 +320,14 @@ func (h *Handler) CancelBooking(w http.ResponseWriter, r *http.Request) {
 	if refund < 0 {
 		refund = 0
 	}
-	_ = h.pay.RefundTx(r.Context(), tx, uid, "flt_cancel:"+bid, "flight", bid, refund, cur, "Simulated flight cancellation refund")
+	if err := h.pay.RefundTx(r.Context(), tx, uid, "flt_cancel:"+bid, "flight", bid, refund, cur, "Simulated flight cancellation refund"); err != nil {
+		httpx.Error(w, 500, "refund_failed", "Refund failed. No changes were saved.")
+		return
+	}
 	_, _ = tx.Exec(r.Context(), `UPDATE bookings SET status = 'cancelled', refund_minor = $1, updated_at = now() WHERE id = $2`, refund, bid)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"pnr": pnr, "status": "cancelled", "cancel_fee_minor": cancelFee, "refund_minor": refund})
 }

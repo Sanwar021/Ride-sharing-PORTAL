@@ -130,7 +130,7 @@ export default function App() {
 
       <header className="sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur border-b border-[var(--color-line)] px-4 h-16 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-[12px] bg-[var(--color-primary)] text-white flex items-center justify-center">
+          <div className="w-9 h-9 rounded-[12px] bg-[var(--color-primary)] text-[var(--on-primary)] flex items-center justify-center">
             <Navigation className="w-5 h-5" strokeWidth={1.75} />
           </div>
           <div>
@@ -176,10 +176,10 @@ export default function App() {
             variant={profile?.is_online ? 'primary' : 'secondary'}
             size="md"
             onClick={toggleOnline}
-            className="min-w-[120px]"
+            aria-pressed={!!profile?.is_online} className="min-w-[120px] shrink-0"
           >
             <Power className="w-4 h-4" />
-            {profile?.is_online ? 'Online' : 'Go Online'}
+            {profile?.is_online ? 'Go offline' : 'Go Online'}
           </Button>
         </Card>
 
@@ -201,7 +201,7 @@ export default function App() {
                 <MapView
                   center={[profile.current_lat || 23.7949, profile.current_lng || 90.4143]}
                   markers={[{ lat: profile.current_lat || 23.7949, lng: profile.current_lng || 90.4143, label: 'Your Location', tone: 'primary', pulse: profile.is_online }]}
-                  height="180px"
+                  height="clamp(240px,32vh,360px)"
                 />
               )}
               <section className="flex flex-col gap-2.5">

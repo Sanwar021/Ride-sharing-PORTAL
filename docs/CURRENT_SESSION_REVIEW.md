@@ -1,3 +1,5 @@
+> Historical record. See [current verification](VERIFICATION_REPORT.md) for measured results and open gates.
+
 # ANDIAMO current-session review — 2026-12-14
 
 ## What was actually checked

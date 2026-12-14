@@ -33,6 +33,7 @@ try {
   page.on('response', (res) => { if (res.status() >= 400) consoleErrs.push(`${res.status()} ${res.url()}`); });
 
   await page.goto('http://127.0.0.1:5173', { waitUntil: 'networkidle' });
+  await page.getByRole('link',{name:'Sign in',exact:true}).first().click();
   await page.screenshot({ path: path.join(OUT, 'customer-login-390.png') });
   await checkLayout(page, 'customer-login-390');
 

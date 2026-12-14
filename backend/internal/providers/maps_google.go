@@ -17,13 +17,13 @@ import (
 )
 
 type PlaceSuggestion struct {
-	PlaceID   string  `json:"place_id"`
-	Name      string  `json:"name"`
-	Address   string  `json:"address"`
-	CityCode  string  `json:"city_code,omitempty"`
-	Lat       float64 `json:"lat,omitempty"`
-	Lng       float64 `json:"lng,omitempty"`
-	Provider  string  `json:"provider"`
+	PlaceID  string  `json:"place_id"`
+	Name     string  `json:"name"`
+	Address  string  `json:"address"`
+	CityCode string  `json:"city_code,omitempty"`
+	Lat      float64 `json:"lat,omitempty"`
+	Lng      float64 `json:"lng,omitempty"`
+	Provider string  `json:"provider"`
 }
 
 type FullMapsProvider interface {
@@ -55,7 +55,7 @@ func NewHybridMapsProvider(mode, serverKey string, pool *pgxpool.Pool) *HybridMa
 }
 
 func (p *HybridMapsProvider) useGoogle() bool {
-	if p.Mode == "local" {
+	if p.Mode != "auto" && p.Mode != "google" {
 		return false
 	}
 	return p.ServerKey != ""
@@ -67,11 +67,11 @@ func (p *HybridMapsProvider) Diagnostics() map[string]any {
 		active = "google"
 	}
 	return map[string]any{
-		"mode":                  p.Mode,
-		"google_configured":     p.ServerKey != "",
-		"active_provider":       active,
-		"attribution_required":  active == "google",
-		"fallback_available":    true,
+		"mode":                 p.Mode,
+		"google_configured":    p.ServerKey != "",
+		"active_provider":      active,
+		"attribution_required": active == "google",
+		"fallback_available":   true,
 	}
 }
 
@@ -147,10 +147,11 @@ func (p *HybridMapsProvider) googleRoute(ctx context.Context, origin, dest LatLn
 		rt := parsed.Routes[0]
 		sec, _ := strconv.Atoi(strings.TrimSuffix(rt.Duration, "s"))
 		poly := decodePolyline(rt.Polyline.EncodedPolyline)
-		if len(poly) == 0 {
-			poly = []LatLng{origin, dest}
+		if len(poly) < 2 || sec <= 0 || rt.DistanceMeters <= 0 {
+			return RouteResult{}, errors.New("incomplete route")
 		}
 		return RouteResult{
+			Provider:    "google_routes",
 			DistanceKm:  math.Max(0.5, math.Round((float64(rt.DistanceMeters)/1000.0)*100)/100),
 			DurationMin: int(math.Max(2, math.Round(float64(sec)/60.0))),
 			Polyline:    poly,
@@ -206,8 +207,12 @@ func (p *HybridMapsProvider) googleAutocomplete(ctx context.Context, q, cityCode
 					Text string `json:"text"`
 				} `json:"text"`
 				StructuredFormat struct {
-					MainText      struct{ Text string `json:"text"` } `json:"mainText"`
-					SecondaryText struct{ Text string `json:"text"` } `json:"secondaryText"`
+					MainText struct {
+						Text string `json:"text"`
+					} `json:"mainText"`
+					SecondaryText struct {
+						Text string `json:"text"`
+					} `json:"secondaryText"`
 				} `json:"structuredFormat"`
 			} `json:"placePrediction"`
 		} `json:"suggestions"`
@@ -295,8 +300,10 @@ func (p *HybridMapsProvider) PlaceDetails(ctx context.Context, placeID, sessionT
 	defer resp.Body.Close()
 
 	var parsed struct {
-		ID               string `json:"id"`
-		DisplayName      struct{ Text string `json:"text"` } `json:"displayName"`
+		ID          string `json:"id"`
+		DisplayName struct {
+			Text string `json:"text"`
+		} `json:"displayName"`
 		FormattedAddress string `json:"formattedAddress"`
 		Location         struct {
 			Latitude  float64 `json:"latitude"`
@@ -345,6 +352,9 @@ func decodePolyline(enc string) []LatLng {
 	for index < len(enc) {
 		var shift, result int
 		for {
+			if index >= len(enc) || shift > 30 || enc[index] < 63 || enc[index] > 126 {
+				return nil
+			}
 			b := int(enc[index]) - 63
 			index++
 			result |= (b & 0x1f) << shift
@@ -360,6 +370,9 @@ func decodePolyline(enc string) []LatLng {
 		}
 		shift, result = 0, 0
 		for {
+			if index >= len(enc) || shift > 30 || enc[index] < 63 || enc[index] > 126 {
+				return nil
+			}
 			b := int(enc[index]) - 63
 			index++
 			result |= (b & 0x1f) << shift

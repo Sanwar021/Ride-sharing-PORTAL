@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+
 import { AlertCircle, Check, Inbox, Moon, Sun, X, Sparkles } from 'lucide-react';
 import type { CurrencyCode } from './currency';
 
@@ -11,18 +11,18 @@ export const Button: React.FC<
   }
 > = ({ variant = 'primary', size = 'md', loading, children, className = '', disabled, ...rest }) => {
   const base =
-    'inline-flex items-center justify-center gap-2 font-medium whitespace-normal text-center max-w-full transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none min-h-[44px]';
+    'inline-flex items-center justify-center gap-2 font-semibold whitespace-normal text-center max-w-full transition-all duration-150 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none min-h-[44px]';
   const sizes = {
-    sm: 'px-3.5 py-2 text-xs rounded-[12px]',
+    sm: 'px-3.5 py-2 text-xs rounded-[10px]',
     md: 'px-5 py-2.5 text-sm rounded-[12px]',
     lg: 'px-6 py-3.5 text-base rounded-[16px]',
   };
   const variants = {
-    primary: 'bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)] shadow-[var(--shadow-1)]',
+    primary: 'bg-[var(--color-primary)] text-[var(--on-primary)] hover:bg-[var(--color-primary-hover)] shadow-[var(--shadow-1)]',
     secondary: 'bg-[var(--color-primary-soft)] text-[var(--color-primary)] hover:opacity-90',
     ghost: 'bg-[var(--color-surface)] text-[var(--color-ink)] hover:bg-[var(--color-line)]/40 border border-[var(--color-line)]',
-    danger: 'bg-[var(--color-danger)] text-white hover:opacity-90',
-    oro: 'bg-[var(--color-accent)] text-[#0E0F11] font-semibold hover:opacity-90',
+    danger: 'bg-[var(--danger-action)] text-[var(--photo-white)] hover:opacity-90',
+    oro: 'bg-[var(--color-accent)] text-[var(--on-primary)] font-semibold hover:opacity-90',
   };
 
   return (
@@ -45,7 +45,7 @@ export const Card: React.FC<
   const pads = { none: 'p-0', sm: 'p-3.5', md: 'p-5', lg: 'p-6' };
   const tones = {
     surface: 'bg-[var(--color-surface)] border border-[var(--color-line)] text-[var(--color-ink)]',
-    primary: 'bg-[var(--color-primary)] border border-transparent text-white',
+    primary: 'bg-[var(--color-primary)] border border-transparent text-[var(--on-primary)]',
   };
   return (
     <div
@@ -101,7 +101,7 @@ export const Input: React.FC<
         id={inputId}
         className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-[12px] bg-[var(--color-surface)] border ${
           error ? 'border-[var(--color-danger)]' : 'border-[var(--color-line)]'
-        } text-[var(--color-ink)] placeholder:text-[var(--color-muted)]/70 text-sm transition-colors focus:border-[var(--color-primary)] focus:outline-none ${className}`}
+        } text-[var(--color-ink)] placeholder:text-[var(--color-muted)] text-sm transition-colors focus:border-[var(--color-primary)]  ${className}`}
         {...rest}
       />
       {error && <span className="text-xs text-[var(--color-danger)]">{error}</span>}
@@ -123,7 +123,7 @@ export const Select: React.FC<
       )}
       <select
         id={selId}
-        className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-[12px] bg-[var(--color-surface)] border border-[var(--color-line)] text-[var(--color-ink)] text-sm focus:border-[var(--color-primary)] focus:outline-none ${className}`}
+        className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-[12px] bg-[var(--color-surface)] border border-[var(--color-line)] text-[var(--color-ink)] text-sm focus:border-[var(--color-primary)]  ${className}`}
         {...rest}
       >
         {children}
@@ -146,9 +146,18 @@ export const Tabs: React.FC<{
         <button
           key={it.id}
           role="tab"
+          tabIndex={active?0:-1}
+          onKeyDown={e=>{
+            const i=items.indexOf(it);
+            const index=({ArrowRight:(i+1)%items.length,ArrowLeft:(i+items.length-1)%items.length,Home:0,End:items.length-1} as Record<string,number>)[e.key];
+            if(index===undefined)return;
+            e.preventDefault();
+            (e.currentTarget.parentElement?.children[index] as HTMLElement)?.focus();
+            onChange(items[index].id);
+          }}
           aria-selected={active}
           type="button"
-          onClick={() => onChange(it.id)}
+          onClick={e=>{e.currentTarget.scrollIntoView({block:'nearest', inline:'nearest'});onChange(it.id)}}
           className={`min-h-[38px] px-3.5 py-1.5 rounded-[10px] text-xs font-medium whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
             active
               ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-[var(--shadow-1)] font-semibold'
@@ -173,22 +182,20 @@ export const StatusStepper: React.FC<{
 }> = ({ steps, currentStep }) => {
   const idx = steps.indexOf(currentStep);
   return (
-    <div className="flex items-center w-full gap-1.5 overflow-x-auto py-1" aria-label="Order progress">
+    <div className="flex items-center w-full gap-1.5 overflow-x-auto py-1" role="list" aria-label="Order progress">
       {steps.map((step, i) => {
         const done = i <= idx;
         return (
-          <div key={step} className="flex items-center gap-1.5 flex-1 min-w-0">
+          <div key={step} role="listitem" aria-current={i===idx?"step":undefined} className="flex flex-col items-center gap-1.5 flex-1 min-w-0">
             <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
-              done ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-line)] text-[var(--color-muted)]'
+              done ? 'bg-[var(--color-primary)] text-[var(--on-primary)]' : 'bg-[var(--color-line)] text-[var(--color-muted)]'
             }`}>
               {i < idx ? <Check className="w-3.5 h-3.5" strokeWidth={2} /> : i + 1}
             </div>
-            <span className={`text-[11px] capitalize truncate ${done ? 'text-[var(--color-ink)] font-semibold' : 'text-[var(--color-muted)]'}`}>
+            <span className={`text-[11px] text-center break-words max-w-full capitalize ${done ? 'text-[var(--color-ink)] font-semibold' : 'text-[var(--color-muted)]'}`}>
               {step.replace('_', ' ')}
             </span>
-            {i < steps.length - 1 && (
-              <div className={`h-[2px] flex-1 min-w-[12px] rounded-full ${i < idx ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-line)]'}`} />
-            )}
+
           </div>
         );
       })}
@@ -238,27 +245,19 @@ export const BottomSheet: React.FC<{
   onClose: () => void;
   title: string;
   children: React.ReactNode;
-}> = ({ open, onClose, title, children }) => (
-  <AnimatePresence>
-    {open && (
-      <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center">
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
-        />
-        <motion.div
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          initial={{ y: 32, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 32, opacity: 0 }}
-          transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-          className="relative z-10 w-full md:max-w-lg max-h-[88vh] overflow-y-auto bg-[var(--color-surface)] border border-[var(--color-line)] rounded-t-[24px] md:rounded-[24px] p-6 shadow-[var(--shadow-3)]"
-        >
+}> = ({ open, onClose, title, children }) => {
+  const ref = React.useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || !open) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} aria-label={title} onCancel={e=>{e.preventDefault();onClose()}}
+      onClick={e=>{if(e.target===e.currentTarget)onClose()}}
+      className="andiamo-sheet">
+      <div className="p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-display text-xl font-semibold text-[var(--color-ink)]">{title}</h2>
             <button
@@ -270,11 +269,10 @@ export const BottomSheet: React.FC<{
             </button>
           </div>
           {children}
-        </motion.div>
       </div>
-    )}
-  </AnimatePresence>
-);
+    </dialog>
+  );
+};
 
 export const ConfirmDialog: React.FC<{
   open: boolean;

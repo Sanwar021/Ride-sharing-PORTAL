@@ -429,7 +429,10 @@ func (h *Handler) CreateSupportTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = tx.Exec(r.Context(), `INSERT INTO support_messages (ticket_id, sender_id, message) VALUES ($1,$2,$3)`, tid, u.UserID, strings.TrimSpace(req.Message))
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusCreated, map[string]any{"id": tid, "subject": req.Subject, "status": "open"})
 }
 

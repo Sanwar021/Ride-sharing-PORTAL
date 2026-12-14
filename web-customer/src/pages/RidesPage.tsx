@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { Bike, Car, MapPin, Share2, ShieldAlert, Star, CheckCircle2 } from 'lucide-react';
 import {
   Badge, Button, Card, ConfirmDialog, CurrencyCode, Input, LiveAnnouncer,
@@ -12,7 +12,8 @@ const RIDE_STEPS = ['searching', 'accepted', 'arrived', 'in_progress', 'complete
 export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) => {
   const [params] = useSearchParams();
   const [serviceType, setServiceType] = useState<'car' | 'bike'>(params.get('type') === 'bike' ? 'bike' : 'car');
-  const [cityCode, setCityCode] = useState('DAC');
+  const destination = useLocation().state?.destination as SelectedPlace | undefined;
+  const [cityCode, setCityCode] = useState(destination?.city_code || 'DAC');
   const [pickupPlace, setPickupPlace] = useState<SelectedPlace | null>(null);
   const [dropoffPlace, setDropoffPlace] = useState<SelectedPlace | null>(null);
   const [loadingPlaces, setLoadingPlaces] = useState(true);
@@ -33,14 +34,15 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
   const [sosSent, setSosSent] = useState(false);
 
   useEffect(() => {
-    setLoadingPlaces(true);
+    setLoadingPlaces(true); setEstimate(null);
     api.request(`/places?city_id=${cityCode}`).then((list) => {
       if (list.length >= 2) {
         setPickupPlace({ place_id: list[0].id, name: list[0].name, address: list[0].address, city_code: list[0].city_code, lat: list[0].lat, lng: list[0].lng });
         const dLat = Number(params.get('dest_lat'));
         const dLng = Number(params.get('dest_lng'));
         const dName = params.get('dest_name');
-        if (dLat && dLng && dName) {
+        if (destination && (destination.city_code || 'DAC') === cityCode) setDropoffPlace(destination);
+        else if (dLat && dLng && dName) {
           setDropoffPlace({ place_id: 'home-dest', name: dName, address: dName, lat: dLat, lng: dLng });
         } else {
           setDropoffPlace({ place_id: list[1].id, name: list[1].name, address: list[1].address, city_code: list[1].city_code, lat: list[1].lat, lng: list[1].lng });
@@ -72,6 +74,7 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
         }),
       });
       setEstimate(data);
+      requestAnimationFrame(()=>document.getElementById('ride-options')?.focus());
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -97,7 +100,7 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
         }),
       });
       const full = await api.request(`/rides/${ride.id}`);
-      setActiveRide(full);
+      setDriverPos(null); setActiveRide(full);
       setRated(false);
       setSosSent(false);
     } catch (e: any) {
@@ -166,13 +169,13 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold">Car & Bike Rides</h1>
-          <p className="text-sm text-[var(--color-muted)]">Transparent fare breakdown, trip-start OTP, and live WebSocket tracking.</p>
+          <p className="text-sm text-[var(--color-muted)]">Choose your pickup and destination to compare fares.</p>
         </div>
         <div className="flex gap-2">
-          <Button variant={serviceType === 'car' ? 'primary' : 'ghost'} size="sm" onClick={() => setServiceType('car')}>
+          <Button aria-pressed={serviceType==="car"} variant={serviceType === 'car' ? 'primary' : 'ghost'} size="sm" onClick={() => setServiceType('car')}>
             <Car className="w-4 h-4" strokeWidth={1.75} /> Car
           </Button>
-          <Button variant={serviceType === 'bike' ? 'primary' : 'ghost'} size="sm" onClick={() => setServiceType('bike')}>
+          <Button aria-pressed={serviceType==='bike'} variant={serviceType === 'bike' ? 'primary' : 'ghost'} size="sm" onClick={() => setServiceType('bike')}>
             <Bike className="w-4 h-4" strokeWidth={1.75} /> Bike
           </Button>
         </div>
@@ -184,13 +187,13 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="ride-layout">
         <div className="lg:col-span-7">
           <MapView
             center={pickup ? [pickup.lat, pickup.lng] : [23.8103, 90.4125]}
             markers={markers}
-            polyline={activeRide?.polyline || estimate?.polyline || []}
-            height="360px"
+            polyline={estimate?.guidance?.provider === "google_routes" ? estimate.polyline : []}
+            height="100%"
           />
         </div>
 
@@ -212,7 +215,7 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
                   </Select>
                   <PlaceAutocomplete api={api} label="Pickup Location" cityCode={cityCode} value={pickupPlace} onSelect={(pl) => { setPickupPlace(pl); setEstimate(null); }} />
                   <PlaceAutocomplete api={api} label="Drop-off Location" cityCode={cityCode} value={dropoffPlace} onSelect={(pl) => { setDropoffPlace(pl); setEstimate(null); }} />
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Input label="Promo Code" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} placeholder="WELCOME20" />
                     <Select label="Payment" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
                       <option value="wallet">Andiamo Wallet</option>
@@ -222,23 +225,25 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
                   </div>
                   <label className="flex items-center gap-2 text-xs text-[var(--color-muted)] cursor-pointer min-h-[32px]">
                     <input type="checkbox" checked={simulateDriver} onChange={(e) => setSimulateDriver(e.target.checked)} />
-                    Run local Driver Simulator (single-developer live tracking)
+                    Simulate a driver for this trip
                   </label>
-                  <Button variant="secondary" onClick={fetchEstimate} loading={busy}>
+                  <Button variant={estimate ? "secondary" : "primary"} onClick={fetchEstimate} loading={busy}>
                     <MapPin className="w-4 h-4" strokeWidth={1.75} /> Estimate Fare & Route
                   </Button>
 
                   {estimate && (
-                    <div className="flex flex-col gap-2.5 pt-3 border-t border-[var(--color-line)]">
+                    <div id="ride-options" tabIndex={-1} aria-label="Ride options" className="scroll-mt-24 flex flex-col gap-2.5 pt-3 border-t border-[var(--color-line)]">
                       <div className="flex justify-between text-xs text-[var(--color-muted)] tabular-nums">
-                        <span>Distance: {estimate.distance_km} km</span>
+                        <span>Fare distance: {estimate.distance_km} km</span>
                         <span>Est. Time: ~{estimate.duration_min} min</span>
                       </div>
+                      {estimate.guidance?.provider === "google_routes" ? <p className="text-sm">Google Maps &middot; Driving estimate {estimate.guidance.distance_km} km &middot; {estimate.guidance.duration_min} min</p> : <p className="text-sm">Simulated distance and ETA &middot; Road guidance unavailable</p>}
+                      {serviceType === "bike" && <p>One passenger &middot; Wear a helmet before departure.</p>}
                       {estimate.options.map((opt: any) => (
                         <button
                           key={opt.vehicle_class}
                           type="button"
-                          onClick={() => setSelectedClass(opt.vehicle_class)}
+                          aria-pressed={selectedClass === opt.vehicle_class} onClick={() => setSelectedClass(opt.vehicle_class)}
                           className={`p-3.5 rounded-[14px] border text-left flex items-center justify-between cursor-pointer transition-colors ${
                             selectedClass === opt.vehicle_class
                               ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)]'
@@ -246,7 +251,7 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
                           }`}
                         >
                           <div>
-                            <div className="font-semibold text-sm capitalize">{opt.vehicle_class.replace('_', ' ')}</div>
+                            <div className="font-semibold text-base capitalize flex items-center gap-2">{serviceType==='bike'?<Bike/>:<Car/>}{opt.vehicle_class.replace('_', ' ')}</div>
                             <div className="text-[11px] text-[var(--color-muted)] tabular-nums">
                               Surge {opt.surge_multiplier}x · Tax {formatMoney(opt.tax_minor, 'BDT', currency)}
                             </div>
@@ -267,23 +272,24 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
           ) : (
             <Card elevated className="rounded-[24px] flex flex-col gap-4">
               <div className="flex items-center justify-between">
-                <Badge tone={activeRide.status === 'completed' ? 'success' : activeRide.status === 'cancelled' ? 'danger' : 'primary'}>
+                <Badge tone={activeRide.status === 'completed' ? 'success' : activeRide.status === 'cancelled' ? 'neutral' : 'primary'}>
                   {activeRide.status.replace('_', ' ').toUpperCase()}
                 </Badge>
-                <SimulatedBadge label="Live WebSocket" />
+                <SimulatedBadge label={simulateDriver ? "Simulated ride" : "Driver updates"} />
               </div>
 
               {activeRide.status !== 'cancelled' && (
                 <StatusStepper steps={RIDE_STEPS} currentStep={activeRide.status} />
               )}
 
-              <div className="p-3.5 rounded-[14px] bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40 flex items-center justify-between">
+              {["accepted","arrived","searching"].includes(activeRide.status) && <div className="p-3.5 rounded-[14px] bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40 flex items-center justify-between">
                 <div>
                   <span className="text-xs font-semibold block">Trip-Start OTP</span>
                   <span className="text-[11px] text-[var(--color-muted)]">Share with your driver at pickup</span>
                 </div>
                 <span className="font-mono font-bold text-xl tracking-widest tabular-nums">{activeRide.otp_code}</span>
-              </div>
+              </div>}
+              {activeRide.status === "completed" && <section aria-label="Trip receipt" className="rounded-2xl bg-[var(--color-primary-soft)] p-4 text-sm"><h2 className="text-xl">Trip receipt</h2><p>{activeRide.pickup_address} &rarr; {activeRide.dropoff_address}</p><p>{activeRide.distance_km} km &middot; {activeRide.duration_min} min &middot; {activeRide.payment_status}</p></section>}
 
               {activeRide.driver_name && (
                 <div className="p-3 rounded-[12px] bg-[var(--color-bg)] border border-[var(--color-line)] text-sm flex flex-col gap-0.5">
@@ -333,7 +339,7 @@ export const RidesPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) =>
               )}
 
               {(activeRide.status === 'completed' || activeRide.status === 'cancelled') && (
-                <Button variant="secondary" onClick={() => { setActiveRide(null); setDriverPos(null); }}>
+                <Button variant="secondary" onClick={() => { setActiveRide(null); setEstimate(null); setDriverPos(null); }}>
                   Book Another Ride
                 </Button>
               )}

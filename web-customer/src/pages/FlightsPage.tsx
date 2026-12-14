@@ -99,7 +99,7 @@ export const FlightsPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold">Air Ticket Booking</h1>
-          <p className="text-sm text-[var(--color-muted)]">Powered by local FlightProvider simulator. Offers & PNRs are demo-only.</p>
+          <p className="text-sm text-[var(--color-muted)]">Compare demo fares and choose your seat.</p>
         </div>
         <SimulatedBadge label="SIMULATED FLIGHTS — NOT REAL TICKETS" />
       </div>
@@ -138,9 +138,9 @@ export const FlightsPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
       </Card>
 
       {calendar.length > 0 && (
-        <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Fare calendar">
+        <div className="flex gap-2 overflow-x-auto pb-1" role="region" tabIndex={0} aria-label="Fare calendar">
           {calendar.slice(0, 7).map((c) => (
-            <div key={c.date} className="min-w-[120px] p-3 rounded-[12px] border border-[var(--color-line)] bg-[var(--color-surface)] text-center">
+            <div key={c.date} className="shrink-0 w-[126px] p-3 rounded-[12px] border border-[var(--color-line)] bg-[var(--color-surface)] text-center">
               <div className="text-[11px] text-[var(--color-muted)] tabular-nums">{c.date}</div>
               <div className="font-semibold text-xs tabular-nums mt-0.5">{formatMoney(c.min_fare_minor, 'BDT', currency)}</div>
             </div>
@@ -237,7 +237,7 @@ export const FlightsPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
                 <span className="font-mono font-bold text-lg flex items-center gap-2">
                   <Ticket className="w-5 h-5 text-[var(--color-accent)]" /> {booking.pnr}
                 </span>
-                <Badge tone={booking.status === 'cancelled' ? 'danger' : 'success'}>{booking.status}</Badge>
+                <Badge tone={booking.status === 'cancelled' ? 'neutral' : 'success'}>{booking.status}</Badge>
               </div>
               <div className="p-2.5 rounded-[10px] bg-[var(--color-accent-soft)] text-[11px] font-semibold text-[var(--color-ink)]">
                 {booking.disclaimer}

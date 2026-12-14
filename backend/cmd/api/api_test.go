@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,7 +39,32 @@ import (
 func setupTestServer(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	t.Helper()
 	cfg := config.Load()
+	cfg.AppEnv = "development"
 	ctx := context.Background()
+	// Use a fresh, test-owned schema. Never seed or spend from the development account.
+	parent, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		t.Fatal("test database connection unavailable")
+	}
+	schema := "qa_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err = parent.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		parent.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		defer parent.Close()
+		if _, err := parent.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	uri, err := url.Parse(cfg.DatabaseURL)
+	if err != nil {
+		t.Fatal("invalid database URL")
+	}
+	query := uri.Query()
+	query.Set("search_path", schema)
+	uri.RawQuery = query.Encode()
+	cfg.DatabaseURL = uri.String()
 	if err := db.Migrate(cfg.DatabaseURL, backend.MigrationsFS); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -53,7 +80,7 @@ func setupTestServer(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	payProv := providers.SimulatedPaymentProvider{}
 	mapsProv := providers.NewHybridMapsProvider("local", "", pool)
 	authSvc := auth.NewService(pool, cfg, otpProv)
-	hub := ws.NewHub(cfg.CORSOrigins, authSvc.ValidateToken, nil)
+	hub := ws.NewHub(cfg.CORSOrigins, authSvc.ValidateToken, roomAccess(pool))
 	notifyProv := providers.InAppNotificationProvider{Pool: pool}
 
 	coreH := core.NewHandler(pool, cfg, payProv, notifyProv, mapsProv)
@@ -79,6 +106,8 @@ func setupTestServer(t *testing.T) (http.Handler, *pgxpool.Pool) {
 		api.Get("/intercity/schedules", intercityH.Schedules)
 		api.Get("/intercity/schedules/{id}/seats", intercityH.Seats)
 		api.Get("/flights/search", flightsH.Search)
+		api.Post("/auth/otp/request", authSvc.RequestOTP)
+		api.Post("/auth/otp/verify", authSvc.VerifyOTP)
 		api.Post("/auth/login", authSvc.Login)
 		api.Post("/auth/refresh", authSvc.Refresh)
 
@@ -205,32 +234,42 @@ func TestEndToEndServicesAndConcurrency(t *testing.T) {
 	}
 
 	// 2. Ride E2E (Customer + Driver)
-	c, rideRes := doReq(h, "POST", "/rides", custTok, map[string]any{
-		"service_type": "car", "vehicle_class": "car_economy",
-		"pickup_address": "Gulshan 2", "pickup_lat": 23.7949, "pickup_lng": 90.4143,
-		"dropoff_address": "DAC Airport", "dropoff_lat": 23.8433, "dropoff_lng": 90.3978,
-		"payment_method": "wallet", "simulate_driver": false,
-	})
-	if c != 201 {
-		t.Fatalf("create ride failed: %d %v", c, rideRes)
-	}
-	rideData := rideRes["data"].(map[string]any)
-	rideID := rideData["id"].(string)
-	otp := rideData["otp_code"].(string)
+	for _, pair := range [][2]string{{"car", "car_economy"}, {"bike", "bike"}} {
+		c, rideRes := doReq(h, "POST", "/rides", custTok, map[string]any{
+			"service_type": pair[0], "vehicle_class": pair[1],
+			"pickup_address": "Gulshan 2", "pickup_lat": 23.7949, "pickup_lng": 90.4143,
+			"dropoff_address": "DAC Airport", "dropoff_lat": 23.8433, "dropoff_lng": 90.3978,
+			"payment_method": "wallet", "simulate_driver": false,
+		})
+		if c != 201 {
+			t.Fatalf("create ride failed: %d %v", c, rideRes)
+		}
+		rideData := rideRes["data"].(map[string]any)
+		rideID := rideData["id"].(string)
+		var owner, other string
+		if err := pool.QueryRow(context.Background(), `SELECT customer_id::text,(SELECT id::text FROM users WHERE email='restaurant@andiamo.demo') FROM rides WHERE id=$1`, rideID).Scan(&owner, &other); err != nil {
+			t.Fatal(err)
+		}
+		allowed := roomAccess(pool)
+		if !allowed(owner, []string{"customer"}, "ride:"+rideID) || allowed(other, []string{"customer"}, "ride:"+rideID) || allowed(owner, nil, "admin:live") || allowed(owner, nil, "unknown:"+rideID) {
+			t.Fatal("room access mismatch")
+		}
+		otp := rideData["otp_code"].(string)
 
-	if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/accept", drvTok, nil); c != 200 {
-		t.Fatalf("driver accept failed: %d", c)
-	}
-	if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/arrive", drvTok, nil); c != 200 {
-		t.Fatalf("driver arrive failed: %d", c)
-	}
-	if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/start", drvTok, map[string]string{"otp": otp}); c != 200 {
-		t.Fatalf("driver start failed: %d", c)
-	}
-	if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/complete", drvTok, nil); c != 200 {
-		t.Fatalf("driver complete failed: %d", c)
-	}
+		if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/accept", drvTok, nil); c != 200 {
+			t.Fatalf("driver accept failed: %d", c)
+		}
+		if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/arrive", drvTok, nil); c != 200 {
+			t.Fatalf("driver arrive failed: %d", c)
+		}
+		if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/start", drvTok, map[string]string{"otp": otp}); c != 200 {
+			t.Fatalf("driver start failed: %d", c)
+		}
+		if c, _ := doReq(h, "POST", "/driver/rides/"+rideID+"/complete", drvTok, nil); c != 200 {
+			t.Fatalf("driver complete failed: %d", c)
+		}
 
+	}
 	// 3. Food E2E
 	_, rests := doReq(h, "GET", "/restaurants", "", nil)
 	restID := rests["data"].([]any)[0].(map[string]any)["id"].(string)
@@ -388,5 +427,33 @@ func TestMapsCitiesFallbackAndCrossCityGuard(t *testing.T) {
 	rt, used := badProv.RouteWithProvider(context.Background(), providers.LatLng{Lat: 23.7949, Lng: 90.4143}, providers.LatLng{Lat: 23.8433, Lng: 90.3978}, 28)
 	if used != "local_haversine" || rt.DistanceKm <= 0 {
 		t.Fatalf("expected graceful fallback to local_haversine, got %s dist=%v", used, rt.DistanceKm)
+	}
+}
+
+func TestSingleUseOTP(t *testing.T) {
+	h, pool := setupTestServer(t)
+	defer pool.Close()
+	phone := "+8801700000001"
+	status, resp := doReq(h, "POST", "/auth/otp/request", "", map[string]string{"phone": phone})
+	if status != 200 {
+		t.Fatal(status)
+	}
+	payload := map[string]any{"phone": phone, "code": resp["data"].(map[string]any)["dev_otp"]}
+	results := make(chan int, 8)
+	for i := 0; i < 8; i++ {
+		go func() { c, _ := doReq(h, "POST", "/auth/otp/verify", "", payload); results <- c }()
+	}
+	wins := 0
+	for i := 0; i < 8; i++ {
+		switch c := <-results; c {
+		case 200:
+			wins++
+		case 401:
+		default:
+			t.Errorf("unexpected status %d", c)
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("expected one login, got %d", wins)
 	}
 }

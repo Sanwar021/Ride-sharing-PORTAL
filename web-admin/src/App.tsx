@@ -23,6 +23,20 @@ export default function App() {
   const [couponVal, setCouponVal] = useState('15');
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
 
+  const [exportError,setExportError]=useState('');
+  const download=async()=>{
+    setExportError('');
+    try {
+      const response=await fetch(API_BASE+'/api/v1/admin/reports/export.csv',{headers:{Authorization:'Bearer '+api.getAccessToken()}});
+      if(!response.ok) throw Error();
+      const url=URL.createObjectURL(await response.blob());
+      const link=document.createElement('a');
+      link.href=url;
+      link.download='andiamo-report.csv';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch { setExportError('Export failed. Check your connection and sign in again.'); }
+  };
   const loadAll = async () => {
     if (!user) return;
     const [k, lt, ap, pr, cp, us, au] = await Promise.all([
@@ -84,16 +98,16 @@ export default function App() {
     <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-ink)]">
       <header className="sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur border-b border-[var(--color-line)] px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-[12px] bg-[var(--color-primary)] text-white flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-[12px] bg-[var(--color-primary)] text-[var(--on-primary)] flex items-center justify-center shrink-0">
             <Shield className="w-5 h-5" strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <span className="font-display font-semibold text-base block leading-none truncate">ANDIAMO Admin</span>
-            <span className="text-[10px] uppercase tracking-[0.16em] text-[var(--color-muted)]">Operations & Governance</span>
+            <span className="hidden sm:block text-[10px] uppercase tracking-[0.16em] text-[var(--color-muted)]">Operations</span>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="secondary" size="sm" onClick={() => window.open(`${API_BASE}/api/v1/admin/reports/export.csv`, '_blank')}>
+        <div className="flex items-center gap-1 shrink-0">
+          <Button variant="secondary" size="sm" aria-label="CSV Export" onClick={download}>
             <Download className="w-4 h-4" /> <span className="hidden sm:inline">CSV Export</span>
           </Button>
           <ThemeToggle />
@@ -102,6 +116,7 @@ export default function App() {
       </header>
 
       <main className="max-w-7xl mx-auto p-4 sm:p-6 flex flex-col gap-6">
+        {exportError && <p role="alert">{exportError}</p>}
         <Tabs
           items={[
             { id: 'overview', label: 'Overview & Live Ops' },
@@ -117,23 +132,24 @@ export default function App() {
         {tab === 'overview' && kpis && (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Total Users</span><div className="font-display text-3xl font-semibold tabular-nums mt-1">{kpis.users}</div></Card>
-              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Approved Drivers</span><div className="font-display text-3xl font-semibold tabular-nums mt-1">{kpis.approved_drivers}</div></Card>
-              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Active Live Trips</span><div className="font-display text-3xl font-semibold tabular-nums mt-1">{liveTrips.length}</div></Card>
-              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Settled GMV</span><div className="font-display text-3xl font-semibold tabular-nums mt-1">{formatMoney(kpis.gmv_minor, 'BDT', 'BDT')}</div></Card>
+              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Total Users</span><div className="font-display text-xl sm:text-3xl font-semibold tabular-nums mt-1">{kpis.users}</div></Card>
+              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Approved Drivers</span><div className="font-display text-xl sm:text-3xl font-semibold tabular-nums mt-1">{kpis.approved_drivers}</div></Card>
+              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Active Live Trips</span><div className="font-display text-xl sm:text-3xl font-semibold tabular-nums mt-1">{liveTrips.length}</div></Card>
+              <Card><span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">Settled GMV</span><div className="font-display text-xl sm:text-3xl font-semibold tabular-nums mt-1">{formatMoney(kpis.gmv_minor, 'BDT', 'BDT')}</div></Card>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <Card elevated>
                 <h2 className="font-display text-lg font-semibold mb-3">Service Volume (All 7 Services)</h2>
-                <div className="h-64">
+                <div className="h-64 min-w-0 overflow-hidden">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={kpis.service_breakdown}>
-                      <XAxis dataKey="name" />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#0F3D2E" radius={[8, 8, 0, 0]} />
+                      <XAxis dataKey="name" stroke="var(--color-muted)" />
+                      <YAxis stroke="var(--color-muted)" allowDecimals={false} />
+                      <Tooltip contentStyle={{background:"var(--color-surface)",borderColor:"var(--color-line)",color:"var(--color-ink)"}} cursor={{fill:"var(--color-primary-soft)"}}/>
+                      <Bar dataKey="count" fill="var(--color-primary)" radius={[8, 8, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
+                    <p className="sr-only">{kpis.service_breakdown.map((s:any)=>s.name+" "+s.count).join(", ")}</p>
                 </div>
               </Card>
               <Card elevated>
@@ -211,7 +227,7 @@ export default function App() {
         {tab === 'users' && (
           <Card>
             <h2 className="font-display text-xl font-semibold mb-4">Users & RBAC ({users.length})</h2>
-            <div className="overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Users" className="overflow-x-auto">
               <table className="w-full text-left text-sm border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--color-line)] text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
@@ -240,6 +256,7 @@ export default function App() {
           <Card>
             <h2 className="font-display text-xl font-semibold mb-4">Audit Logs</h2>
             <div className="divide-y divide-[var(--color-line)] max-h-[520px] overflow-y-auto">
+              {audit.length===0 && <p className="text-sm text-[var(--color-muted)]">No audit events recorded yet. Approval and pricing changes will appear here.</p>}
               {audit.map((a) => (
                 <div key={a.id} className="py-3 text-sm flex flex-wrap justify-between gap-2">
                   <div>

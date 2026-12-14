@@ -58,7 +58,21 @@ func (h *Handler) RestaurantOverview(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"orders": orders, "menu": menu})
+	locations, err := h.pool.Query(r.Context(), `SELECT name,address,lat,lng FROM restaurants WHERE partner_user_id=$1 ORDER BY name`, u.UserID)
+	if err != nil {
+		httpx.Error(w, 500, "db_error", "Locations unavailable")
+		return
+	}
+	defer locations.Close()
+	branches := make([]map[string]any, 0)
+	for locations.Next() {
+		var name, address string
+		var lat, lng float64
+		if locations.Scan(&name, &address, &lat, &lng) == nil {
+			branches = append(branches, map[string]any{"name": name, "address": address, "lat": lat, "lng": lng})
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"orders": orders, "menu": menu, "branches": branches})
 }
 
 func (h *Handler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request) {

@@ -132,7 +132,7 @@ export const FoodPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) => 
               <CheckCircle2 className="w-5 h-5 text-[var(--color-primary)]" />
               <span className="font-display font-semibold text-lg">{activeOrder.restaurant_name}</span>
             </div>
-            <Badge tone={activeOrder.status === 'delivered' ? 'success' : activeOrder.status === 'cancelled' ? 'danger' : 'primary'}>
+            <Badge tone={activeOrder.status === 'delivered' ? 'success' : activeOrder.status === 'cancelled' ? 'neutral' : 'primary'}>
               {activeOrder.status.replace('_', ' ').toUpperCase()}
             </Badge>
           </div>
@@ -150,15 +150,15 @@ export const FoodPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) => 
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-4 flex flex-col gap-2.5 max-h-[580px] overflow-y-auto pr-1">
+        <div className="kitchens lg:col-span-4 flex gap-2.5 overflow-x-auto lg:flex-col lg:max-h-[580px] lg:overflow-y-auto pr-1">
           {loading ? <Skeleton className="h-48" /> : restaurants.length === 0 ? (
             <EmptyState title="No restaurants found" description="Try clearing your search filter." />
           ) : restaurants.map((r) => (
             <button
               key={r.id}
               type="button"
-              onClick={() => selectRestaurant(r)}
-              className={`rounded-[16px] border text-left overflow-hidden transition-all cursor-pointer ${
+              aria-pressed={selectedRest?.id===r.id} onClick={() => selectRestaurant(r)}
+              className={`shrink-0 rounded-[16px] border text-left transition-all cursor-pointer ${
                 selectedRest?.id === r.id
                   ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[var(--shadow-2)]'
                   : 'border-[var(--color-line)] bg-[var(--color-surface)] hover:border-[var(--color-primary)]/50'
@@ -189,7 +189,7 @@ export const FoodPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) => 
                   <h2 className="font-display text-lg font-semibold flex items-center gap-2">
                     <Utensils className="w-4 h-4 text-[var(--color-primary)]" /> {selectedRest.name}
                   </h2>
-                  <Badge tone={selectedRest.is_open ? 'success' : 'danger'}>{selectedRest.is_open ? 'Open' : 'Closed'}</Badge>
+                  <Badge tone={selectedRest.is_open ? 'success' : 'neutral'}>{selectedRest.is_open ? 'Open' : 'Closed'}</Badge>
                 </div>
                 <MapView
                   center={[selectedRest.lat, selectedRest.lng]}
@@ -202,8 +202,8 @@ export const FoodPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) => 
                       key={cat}
                       type="button"
                       onClick={() => setCatFilter(cat)}
-                      className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer ${
-                        catFilter === cat ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface)] border border-[var(--color-line)] text-[var(--color-muted)]'
+                      className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer ${
+                        catFilter === cat ? 'bg-[var(--color-primary)] text-[var(--on-primary)]' : 'bg-[var(--color-surface)] border border-[var(--color-line)] text-[var(--color-muted)]'
                       }`}
                     >
                       {cat}

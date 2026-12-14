@@ -181,7 +181,10 @@ func (h *Handler) AcceptRide(w http.ResponseWriter, r *http.Request) {
 	}
 	rideID := chi.URLParam(r, "id")
 	var vehID string
-	_ = h.pool.QueryRow(r.Context(), `SELECT id::text FROM vehicles WHERE driver_id = $1 AND is_active = true LIMIT 1`, drvID).Scan(&vehID)
+	if err := h.pool.QueryRow(r.Context(), `SELECT v.id::text FROM vehicles v JOIN rides r ON r.vehicle_class=v.vehicle_type WHERE v.driver_id=$1 AND v.is_active AND r.id=$2 LIMIT 1`, drvID, rideID).Scan(&vehID); err != nil {
+		httpx.Error(w, 409, "vehicle_unavailable", "No active vehicle matches this request")
+		return
+	}
 
 	res, err := h.pool.Exec(r.Context(),
 		`UPDATE rides SET driver_id = $1, vehicle_id = NULLIF($2,'')::uuid, status = 'accepted', updated_at = now()
@@ -369,7 +372,10 @@ func (h *Handler) Payout(w http.ResponseWriter, r *http.Request) {
 		 VALUES ($1,$2,'payout',$3,$4,'BDT','driver_payout','Simulated partner bank payout')`,
 		u.UserID, "payout:"+uuid.NewString(), req.AmountMinor, newBal,
 	)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"payout_requested": true, "balance_after_minor": newBal, "is_simulated": true})
 }
 
@@ -492,8 +498,8 @@ func (h *Handler) DeliverParcel(w http.ResponseWriter, r *http.Request) {
 	}
 	id := chi.URLParam(r, "id")
 	var req struct {
-		OTP        string  `json:"otp"`
-		PodDocID   *string `json:"pod_photo_doc_id"`
+		OTP      string  `json:"otp"`
+		PodDocID *string `json:"pod_photo_doc_id"`
 	}
 	if err := httpx.DecodeJSON(r, &req); err != nil || req.OTP == "" {
 		httpx.Error(w, http.StatusBadRequest, "validation_error", "Recipient delivery OTP is required")

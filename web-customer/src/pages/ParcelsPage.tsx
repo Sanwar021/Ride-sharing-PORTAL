@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Package, Search, ShieldCheck } from 'lucide-react';
-import { Badge, Button, Card, CurrencyCode, Input, MapView, Select, StatusStepper, formatMoney } from '@andiamo/shared-ui';
+import { Badge, Button, Card, CurrencyCode, Input, MapView, PlaceAutocomplete, Select, StatusStepper, formatMoney } from '@andiamo/shared-ui';
 import { api } from '../App';
 
 const PARCEL_STEPS = ['created', 'assigned', 'in_transit', 'delivered'];
@@ -37,7 +37,9 @@ export const ParcelsPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
   const pickup = places.find((p) => p.id === pickupId);
   const dropoff = places.find((p) => p.id === dropoffId);
 
+  useEffect(()=>setEstimate(null),[pickupId,dropoffId,sizeTier,speedTier,weightKg,isFragile,isInsured]);
   const getEstimate = async () => {
+    try {
     if (!pickup || !dropoff) return;
     setErr('');
     const res = await api.request('/parcels/estimate', {
@@ -50,6 +52,7 @@ export const ParcelsPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
       }),
     });
     setEstimate(res);
+    } catch(e:any){setErr(e.message)}
   };
 
   const createParcel = async (e: React.FormEvent) => {
@@ -103,12 +106,10 @@ export const ParcelsPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
           <h2 className="font-display text-lg font-semibold">Create Shipment</h2>
           <form onSubmit={createParcel} className="flex flex-col gap-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Select label="Pickup" value={pickupId} onChange={(e) => setPickupId(e.target.value)}>
-                {places.map((p) => <option key={p.id} value={p.id}>{p.city_code} · {p.name}</option>)}
-              </Select>
-              <Select label="Drop-off" value={dropoffId} onChange={(e) => setDropoffId(e.target.value)}>
-                {places.map((p) => <option key={p.id} value={p.id}>{p.city_code} · {p.name}</option>)}
-              </Select>
+              {([pickup,dropoff] as const).map((place,i) => <PlaceAutocomplete key={i} api={api} label={i ? 'Drop-off' : 'Pickup'} value={place && {...place,place_id:place.id}} onSelect={p=>{
+                setPlaces(prev=>[...prev.filter(v=>v.id!==p.place_id),{...p,id:p.place_id}]);
+                (i ? setDropoffId : setPickupId)(p.place_id);
+              }} />)}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input label="Recipient Name" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} required />
@@ -145,7 +146,7 @@ export const ParcelsPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
         <div className="lg:col-span-5 flex flex-col gap-4">
           {pickup && dropoff && (
             <MapView
-              center={[pickup.lat, pickup.lng]}
+              center={[pickup.lat, pickup.lng]} polyline={estimate?.guidance?.provider==="google_routes"?estimate.guidance.polyline:[]}
               markers={[
                 { lat: pickup.lat, lng: pickup.lng, label: `Pickup: ${pickup.name}`, tone: 'primary' },
                 { lat: dropoff.lat, lng: dropoff.lng, label: `Dropoff: ${dropoff.name}`, tone: 'oro' },

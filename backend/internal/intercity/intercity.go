@@ -134,7 +134,10 @@ func (h *Handler) HoldSeat(w http.ResponseWriter, r *http.Request) {
 	}
 	exp := time.Now().UTC().Add(5 * time.Minute)
 	_, _ = tx.Exec(r.Context(), `UPDATE seats SET status = 'held', held_by_user_id = $1, held_until = $2 WHERE id = $3`, u.UserID, exp, req.SeatID)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"held": true, "held_until": exp})
 }
 
@@ -262,9 +265,15 @@ func (h *Handler) CancelTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	// 85% refund rule (15% cancellation fee)
 	refund := (fare * 85) / 100
-	_ = h.pay.RefundTx(r.Context(), tx, custID, "ic_cancel:"+id, "intercity", id, refund, cur, "Intercity ticket cancellation (85% refund)")
+	if err := h.pay.RefundTx(r.Context(), tx, custID, "ic_cancel:"+id, "intercity", id, refund, cur, "Intercity ticket cancellation (85% refund)"); err != nil {
+		httpx.Error(w, 500, "refund_failed", "Refund failed. No changes were saved.")
+		return
+	}
 	_, _ = tx.Exec(r.Context(), `UPDATE tickets SET status = 'cancelled', refund_minor = $1, updated_at = now() WHERE id = $2`, refund, id)
 	_, _ = tx.Exec(r.Context(), `UPDATE seats SET status = 'available', held_by_user_id = NULL, held_until = NULL WHERE id = $1`, seatID)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "cancelled", "refund_minor": refund})
 }

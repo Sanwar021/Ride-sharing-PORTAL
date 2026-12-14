@@ -97,7 +97,7 @@ export const AuthScreen: React.FC<{
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 mb-2">
-              <span className="w-7 h-7 rounded-[8px] bg-[var(--color-primary)] text-white font-display font-bold flex items-center justify-center text-sm">A</span>
+              <span className="w-7 h-7 rounded-[8px] bg-[var(--color-primary)] text-[var(--on-primary)] font-display font-bold flex items-center justify-center text-sm">A</span>
               <span className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--color-accent)]">ANDIAMO</span>
               <SimulatedBadge label="Localhost" />
             </div>

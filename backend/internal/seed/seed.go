@@ -12,6 +12,21 @@ import (
 )
 
 func Run(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := seedBase(ctx, pool); err != nil {
+		return err
+	}
+	// Add missing simulated inventory only for seeded accounts, preserving existing vehicles.
+	_, err := pool.Exec(ctx, `INSERT INTO vehicles(driver_id,vehicle_type,make,model,year,plate_no,color,is_active)
+ SELECT d.id,v.kind,v.make,v.model,2024,'DEMO-'||split_part(u.email,'@',1)||'-'||v.kind,'Green',true
+ FROM drivers d JOIN users u ON u.id=d.user_id
+ CROSS JOIN (VALUES ('bike','Honda','CB Shine'),('car_xl','Toyota','Noah'),('car_premier','Toyota','Camry')) AS v(kind,make,model)
+ WHERE u.email ~ '^driver[0-9]{0,2}@andiamo[.]demo$'
+ AND NOT EXISTS(SELECT 1 FROM vehicles z WHERE z.driver_id=d.id AND z.vehicle_type=v.kind AND z.is_active)
+ ON CONFLICT (plate_no) DO NOTHING`)
+	return err
+}
+
+func seedBase(ctx context.Context, pool *pgxpool.Pool) error {
 	var count int
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM cities`).Scan(&count); err == nil && count >= 3 {
 		log.Println("[SEED] Database already seeded; skipping.")

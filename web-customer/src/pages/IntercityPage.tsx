@@ -75,9 +75,12 @@ export const IntercityPage: React.FC<{ currency: CurrencyCode }> = ({ currency }
   const cancelTicket = async () => {
     if (!ticket) return;
     setConfirmCancel(false);
+    try {
     const res = await api.request(`/intercity/tickets/${ticket.id}/cancel`, { method: 'POST' });
     setTicket({ ...ticket, status: res.status, refund_minor: res.refund_minor });
-    if (selectedSched) loadSeats(selectedSched);
+    setSelectedSeat(null);
+    if (selectedSched) setSeats(await api.request(`/intercity/schedules/${selectedSched.id}/seats`));
+    } catch(e:any){setErr(e.message)}
   };
 
   const visibleSchedules = modeFilter === 'all' ? schedules : schedules.filter((s) => s.mode === modeFilter);
@@ -164,7 +167,7 @@ export const IntercityPage: React.FC<{ currency: CurrencyCode }> = ({ currency }
                         onClick={() => holdAndSelectSeat(st)}
                         className={`min-h-[40px] rounded-[10px] text-xs font-mono font-semibold border cursor-pointer ${
                           selectedSeat?.id === st.id
-                            ? 'bg-[var(--color-primary)] text-white border-[var(--color-primary)]'
+                            ? 'bg-[var(--color-primary)] text-[var(--on-primary)] border-[var(--color-primary)]'
                             : st.status === 'booked'
                             ? 'bg-[var(--color-line)] text-[var(--color-muted)] cursor-not-allowed'
                             : st.status === 'held'
@@ -184,7 +187,7 @@ export const IntercityPage: React.FC<{ currency: CurrencyCode }> = ({ currency }
                         onClick={() => holdAndSelectSeat(st)}
                         className={`min-h-[40px] rounded-[10px] text-xs font-mono font-semibold border cursor-pointer ${
                           selectedSeat?.id === st.id
-                            ? 'bg-[var(--color-primary)] text-white border-[var(--color-primary)]'
+                            ? 'bg-[var(--color-primary)] text-[var(--on-primary)] border-[var(--color-primary)]'
                             : st.status === 'booked'
                             ? 'bg-[var(--color-line)] text-[var(--color-muted)] cursor-not-allowed'
                             : st.status === 'held'
@@ -224,9 +227,10 @@ export const IntercityPage: React.FC<{ currency: CurrencyCode }> = ({ currency }
                 <div className="p-4 rounded-[16px] bg-[var(--color-primary-soft)] border border-[var(--color-primary)]/30 flex flex-col gap-2">
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-base flex items-center gap-2"><QrCode className="w-5 h-5" /> {ticket.qr_code}</span>
-                    <Badge tone={ticket.status === 'cancelled' ? 'danger' : 'success'}>{ticket.status}</Badge>
+                    <Badge tone={ticket.status === 'cancelled' ? 'neutral' : 'success'}>{ticket.status}</Badge>
                   </div>
                   <div className="text-xs tabular-nums">Seat {ticket.seat_no} · {formatMoney(ticket.fare_minor, ticket.currency, currency)}</div>
+                  {ticket.status === "cancelled" && <p role="status">Refunded to wallet {formatMoney(ticket.refund_minor,ticket.currency,currency)}</p>}
                   {ticket.handoff_code && (
                     <div className="text-xs font-semibold">Traveler Parcel Handoff Code: <span className="font-mono">{ticket.handoff_code}</span> ({ticket.handoff_status})</div>
                   )}

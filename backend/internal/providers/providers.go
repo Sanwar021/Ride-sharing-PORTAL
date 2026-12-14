@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"time"
 
@@ -21,6 +20,7 @@ type LatLng struct {
 }
 
 type RouteResult struct {
+	Provider    string   `json:"provider"`
 	DistanceKm  float64  `json:"distance_km"`
 	DurationMin int      `json:"duration_min"`
 	Polyline    []LatLng `json:"polyline"`
@@ -57,7 +57,7 @@ func (HaversineMapsProvider) Route(_ context.Context, origin, dest LatLng, speed
 			Lng: origin.Lng + (dest.Lng-origin.Lng)*t - curve*0.5,
 		})
 	}
-	return RouteResult{DistanceKm: dist, DurationMin: dur, Polyline: poly}
+	return RouteResult{Provider: "local_haversine", DistanceKm: dist, DurationMin: dur, Polyline: poly}
 }
 
 // --- OTPProvider ---
@@ -71,10 +71,8 @@ type DevLogOTPProvider struct {
 }
 
 func (p DevLogOTPProvider) SendOTP(_ context.Context, phone, code string) error {
-	if p.AppEnv == "development" {
-		log.Printf("[SIMULATED-SMS-DEV] OTP for %s is %s (expires in 5m)", phone, code)
-	} else {
-		log.Printf("[OTP-PROVIDER] Dispatched OTP challenge to %s", phone)
+	if p.AppEnv != "development" {
+		return errors.New("SMS provider unavailable")
 	}
 	return nil
 }

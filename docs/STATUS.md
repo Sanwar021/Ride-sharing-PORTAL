@@ -1,3 +1,5 @@
+> Historical record. See [current verification](VERIFICATION_REPORT.md) for measured results and open gates.
+
 # ANDIAMO — Running Status
 
 **Last Updated**: 2026-12-14

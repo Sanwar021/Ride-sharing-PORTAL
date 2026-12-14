@@ -346,7 +346,10 @@ func (s *Service) RequestOTP(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", "Could not create OTP challenge")
 		return
 	}
-	_ = s.otp.SendOTP(r.Context(), phone, code)
+	if err := s.otp.SendOTP(r.Context(), phone, code); err != nil {
+		httpx.Error(w, 503, "sms_unavailable", "SMS is unavailable. Sign in with your password.")
+		return
+	}
 
 	resp := map[string]any{
 		"sent":       true,
@@ -377,7 +380,7 @@ func (s *Service) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 	var exp time.Time
 	err := s.pool.QueryRow(r.Context(),
 		`SELECT id::text, code_hash, attempts, expires_at FROM otp_challenges
-		 WHERE phone = $1 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1`, phone,
+		 WHERE phone = $1 ORDER BY created_at DESC LIMIT 1`, phone,
 	).Scan(&challID, &codeHash, &attempts, &exp)
 	if err != nil || time.Now().UTC().After(exp) || attempts >= 5 {
 		httpx.Error(w, http.StatusUnauthorized, "otp_invalid", "OTP expired or unavailable")
@@ -388,7 +391,11 @@ func (s *Service) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusUnauthorized, "otp_invalid", "Incorrect OTP code")
 		return
 	}
-	_, _ = s.pool.Exec(r.Context(), `UPDATE otp_challenges SET consumed_at = now() WHERE id = $1`, challID)
+	result, claimErr := s.pool.Exec(r.Context(), `UPDATE otp_challenges SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND attempts < 5`, challID)
+	if claimErr != nil || result.RowsAffected() != 1 {
+		httpx.Error(w, 401, "otp_invalid", "OTP expired or unavailable")
+		return
+	}
 
 	var uid string
 	err = s.pool.QueryRow(r.Context(), `SELECT id::text FROM users WHERE phone = $1`, phone).Scan(&uid)

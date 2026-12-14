@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"strings"
@@ -57,10 +58,11 @@ func (h *Handler) Estimate(w http.ResponseWriter, r *http.Request) {
 	if req.ServiceType == "bike" {
 		speed = 34.0
 	}
-	route := h.maps.Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, speed)
+	route := (providers.HaversineMapsProvider{}).Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, speed)
 
+	guidance := h.maps.Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, speed)
 	rows, err := h.pool.Query(r.Context(),
-		`SELECT vehicle_class, base_fare_minor, per_km_minor, per_min_minor, min_fare_minor, surge_multiplier::float8, tax_bps
+		`SELECT vehicle_class, base_fare_minor, per_km_minor, per_min_minor, min_fare_minor, (surge_multiplier*100)::bigint, tax_bps
 		 FROM pricing_rules WHERE service_type = $1 ORDER BY base_fare_minor ASC`, req.ServiceType,
 	)
 	if err != nil {
@@ -73,21 +75,16 @@ func (h *Handler) Estimate(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var vClass string
 		var base, perKm, perMin, minFare int64
-		var surge float64
+		var surge int64
 		var taxBps int
 		if rows.Scan(&vClass, &base, &perKm, &perMin, &minFare, &surge, &taxBps) == nil {
-			sub := base + int64(route.DistanceKm*float64(perKm)) + int64(route.DurationMin)*perMin
-			if sub < minFare {
-				sub = minFare
-			}
-			surgeAmt := int64(float64(sub)*(surge-1.0) + 0.5)
-			tax := ((sub + surgeAmt) * int64(taxBps)) / 10000
+			sub, surgeAmt, tax := rideFare(route, base, perKm, perMin, minFare, surge, taxBps)
 			total := sub + surgeAmt + tax
 			options = append(options, map[string]any{
 				"vehicle_class":       vClass,
 				"fare_subtotal_minor": sub,
 				"surge_minor":         surgeAmt,
-				"surge_multiplier":    surge,
+				"surge_multiplier":    float64(surge) / 100,
 				"tax_minor":           tax,
 				"total_minor":         total,
 				"currency":            "BDT",
@@ -98,8 +95,8 @@ func (h *Handler) Estimate(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"distance_km":  route.DistanceKm,
 		"duration_min": route.DurationMin,
-		"polyline":     route.Polyline,
-		"options":      options,
+		"polyline":     guidance.Polyline, "guidance": guidance,
+		"options": options,
 	})
 }
 
@@ -144,13 +141,13 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if req.ServiceType == "bike" {
 		speed = 34.0
 	}
-	route := h.maps.Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, speed)
+	route := (providers.HaversineMapsProvider{}).Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, speed)
 
 	var base, perKm, perMin, minFare int64
-	var surge float64
+	var surge int64
 	var taxBps int
 	err := h.pool.QueryRow(r.Context(),
-		`SELECT base_fare_minor, per_km_minor, per_min_minor, min_fare_minor, surge_multiplier::float8, tax_bps
+		`SELECT base_fare_minor, per_km_minor, per_min_minor, min_fare_minor, (surge_multiplier*100)::bigint, tax_bps
 		 FROM pricing_rules WHERE service_type = $1 AND vehicle_class = $2`,
 		req.ServiceType, req.VehicleClass,
 	).Scan(&base, &perKm, &perMin, &minFare, &surge, &taxBps)
@@ -159,12 +156,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sub := base + int64(route.DistanceKm*float64(perKm)) + int64(route.DurationMin)*perMin
-	if sub < minFare {
-		sub = minFare
-	}
-	surgeAmt := int64(float64(sub)*(surge-1.0) + 0.5)
-	tax := ((sub + surgeAmt) * int64(taxBps)) / 10000
+	sub, surgeAmt, tax := rideFare(route, base, perKm, perMin, minFare, surge, taxBps)
 	var discount int64
 	if code := strings.ToUpper(strings.TrimSpace(req.CouponCode)); code != "" {
 		var dtype string
@@ -256,7 +248,7 @@ func (h *Handler) runDriverSimulator(rideID string, polyline []providers.LatLng)
 		JOIN users u ON u.id = d.user_id
 		JOIN vehicles v ON v.driver_id = d.id AND v.is_active = true
 		JOIN rides r ON r.id = $1
-		WHERE d.verification_status = 'approved' AND d.is_online = true
+		WHERE d.verification_status = 'approved' AND d.is_online = true AND v.vehicle_type = r.vehicle_class
 		ORDER BY ((d.current_lat - r.pickup_lat)^2 + (d.current_lng - r.pickup_lng)^2) ASC
 		LIMIT 1`, rideID,
 	).Scan(&drvID, &vehID, &drvName)
@@ -387,7 +379,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusForbidden, "forbidden", "Access denied")
 		return
 	}
-	route := h.maps.Route(r.Context(), providers.LatLng{Lat: pLat, Lng: pLng}, providers.LatLng{Lat: dLat, Lng: dLng}, 28)
+	route := (providers.HaversineMapsProvider{}).Route(r.Context(), providers.LatLng{Lat: pLat, Lng: pLng}, providers.LatLng{Lat: dLat, Lng: dLng}, 28)
 
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"id": id, "service_type": svcType, "vehicle_class": vClass, "status": status,
@@ -445,7 +437,11 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusConflict, "invalid_transition", fmt.Sprintf("Cannot cancel ride in status %s", status))
 		return
 	}
-	_, _ = h.pool.Exec(r.Context(), `UPDATE rides SET status = 'cancelled', cancel_reason = $1, updated_at = now() WHERE id = $2`, req.Reason, id)
+	changed, err := h.pool.Exec(r.Context(), `UPDATE rides SET status = 'cancelled', cancel_reason = $1, updated_at = now() WHERE id = $2 AND status=$3`, req.Reason, id, status)
+	if err != nil || changed.RowsAffected() != 1 {
+		httpx.Error(w, 409, "ride_changed", "Ride changed. Refresh before cancelling.")
+		return
+	}
 	_, _ = h.pool.Exec(r.Context(), `INSERT INTO ride_events (ride_id, from_status, to_status, actor_id, note) VALUES ($1,$2,'cancelled',$3,$4)`, id, status, u.UserID, req.Reason)
 	h.hub.BroadcastRoom("ride:"+id, map[string]any{"type": "ride_status", "ride_id": id, "status": "cancelled"})
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "cancelled"})
@@ -509,6 +505,16 @@ func (h *Handler) Rate(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = tx.Exec(r.Context(), `INSERT INTO ratings (rater_id, target_type, target_id, score, comment, tip_minor) VALUES ($1,'ride',$2,$3,$4,$5)`,
 		u.UserID, targetID, req.Score, req.Comment, req.TipMinor)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"rated": true})
+}
+
+func rideFare(route providers.RouteResult, base, perKm, perMin, minimum, surgeHundredths int64, taxBps int) (int64, int64, int64) {
+	hundredths := int64(math.Round(route.DistanceKm * 100))
+	sub := max(minimum, base+hundredths*perKm/100+int64(route.DurationMin)*perMin)
+	surge := (sub*(surgeHundredths-100) + 50) / 100
+	return sub, surge, (sub + surge) * int64(taxBps) / 10000
 }

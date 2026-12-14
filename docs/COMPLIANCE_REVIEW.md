@@ -1,3 +1,7 @@
+## Current implementation review
+
+The SMS simulator no longer logs OTPs or phone numbers. The development API returns the test code. Other environments require an SMS provider. Consumed challenges are rejected, and automatic deletion is unverified. Simulation bookings and test credits remain in demo history. Review local retention, transfer and consent requirements with qualified counsel before enabling real customer data.
+
 # ANDIAMO — Compliance, Privacy & User Trust Review
 
 > **Status**: Localhost Prototype Demonstration Only.

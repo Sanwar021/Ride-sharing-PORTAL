@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { LogOut, Store, KeyRound, Plus } from 'lucide-react';
-import { ApiClient, AuthScreen, AuthUser, Badge, Button, Card, EmptyState, Input, Tabs, ThemeToggle, formatMoney } from '@andiamo/shared-ui';
+import { ApiClient, AuthScreen, AuthUser, Badge, Button, Card, EmptyState, Input, MapView, Select, Tabs, ThemeToggle, formatMoney } from '@andiamo/shared-ui';
 
 export const api = new ApiClient('andiamo_partner');
 
@@ -9,6 +9,8 @@ export default function App() {
   const [tab, setTab] = useState<'orders' | 'menu'>('orders');
   const [restData, setRestData] = useState<any>(null);
   const [rentalData, setRentalData] = useState<any>(null);
+  const [showKitchen,setShowKitchen]=useState(false);
+  const [branch,setBranch]=useState(0);
   const [itemName, setItemName] = useState('');
   const [itemCat, setItemCat] = useState('Mains');
   const [itemPrice, setItemPrice] = useState('450');
@@ -85,7 +87,7 @@ export default function App() {
     <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-ink)]">
       <header className="sticky top-0 z-20 bg-[var(--color-surface)]/95 backdrop-blur border-b border-[var(--color-line)] px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-[12px] bg-[var(--color-primary)] text-white flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-[12px] bg-[var(--color-primary)] text-[var(--on-primary)] flex items-center justify-center shrink-0">
             {isRest ? <Store className="w-5 h-5" strokeWidth={1.75} /> : <KeyRound className="w-5 h-5" strokeWidth={1.75} />}
           </div>
           <div className="min-w-0">
@@ -120,6 +122,11 @@ export default function App() {
               </Card>
             </div>
 
+            {restData.branches?.[branch] && <details open={showKitchen} onToggle={event=>setShowKitchen(event.currentTarget.open)} className="rounded-2xl bg-[var(--color-surface)] p-4">
+              <summary className="min-h-[44px] cursor-pointer py-3 font-semibold">Kitchen locations</summary>
+              <Select label="Kitchen" value={branch} onChange={e=>setBranch(Number(e.target.value))}>{restData.branches.map((b:any,i:number)=><option key={i} value={i}>{b.name} &middot; {b.address}</option>)}</Select>
+              {showKitchen && <MapView className="mt-3" center={[restData.branches[branch].lat,restData.branches[branch].lng]} markers={[{...restData.branches[branch],label:restData.branches[branch].name,tone:'restaurant'}]} />}
+            </details>}
             <Tabs
               items={[
                 { id: 'orders', label: 'Live Kitchen Orders', badge: restData.orders.length },
@@ -141,7 +148,7 @@ export default function App() {
                         <div className="flex flex-col gap-1.5">
                           <div className="flex justify-between items-center gap-2">
                             <span className="font-semibold text-sm">{o.restaurant_name}</span>
-                            <Badge tone={o.status === 'delivered' ? 'success' : o.status === 'cancelled' ? 'danger' : 'primary'}>{o.status}</Badge>
+                            <Badge tone={o.status === 'delivered' ? 'success' : o.status === 'cancelled' ? 'neutral' : 'primary'}>{o.status}</Badge>
                           </div>
                           <p className="text-xs text-[var(--color-muted)]">{o.delivery_address}</p>
                         </div>
@@ -173,7 +180,7 @@ export default function App() {
                 </Card>
                 <Card className="lg:col-span-2">
                   <h2 className="font-display text-lg font-semibold mb-3">Menu Availability ({restData.menu.length} items)</h2>
-                  <div className="max-h-[460px] overflow-y-auto divide-y divide-[var(--color-line)]">
+                  <div tabIndex={0} className="max-h-[460px] overflow-y-auto divide-y divide-[var(--color-line)]">
                     {restData.menu.map((m: any) => (
                       <div key={m.id} className="py-3 flex items-center justify-between gap-3 text-sm">
                         <div className="min-w-0">
@@ -196,7 +203,7 @@ export default function App() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <Card>
               <h1 className="font-display text-xl font-semibold mb-3">Fleet ({rentalData.cars.length} vehicles)</h1>
-              <div className="max-h-[460px] overflow-y-auto divide-y divide-[var(--color-line)]">
+              <div tabIndex={0} className="max-h-[460px] overflow-y-auto divide-y divide-[var(--color-line)]">
                 {rentalData.cars.map((c: any) => (
                   <div key={c.id} className="py-3 flex justify-between items-center gap-3 text-sm">
                     <div>
@@ -218,7 +225,7 @@ export default function App() {
                         <div className="font-semibold">{b.car}</div>
                         <div className="text-xs text-[var(--color-muted)] tabular-nums">{b.start_date} → {b.end_date} · {formatMoney(b.total_minor, 'BDT', 'BDT')}</div>
                       </div>
-                      <Badge tone={b.status === 'cancelled' ? 'danger' : 'primary'}>{b.status}</Badge>
+                      <Badge tone={b.status === 'cancelled' ? 'neutral' : 'primary'}>{b.status}</Badge>
                     </div>
                   ))}
                 </div>

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -107,7 +106,7 @@ func (rl *RateLimiter) Allow(key string) bool {
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := ClientIP(r)
-		if !rl.Allow(ip + ":" + r.URL.Path) {
+		if !rl.Allow(ip) {
 			Error(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Please wait a moment and try again.")
 			return
 		}
@@ -116,10 +115,7 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 }
 
 func ClientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
-	}
+
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

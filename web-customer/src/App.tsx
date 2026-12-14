@@ -5,6 +5,7 @@ import {
   Wallet, History, LifeBuoy, Bell, LogOut, User, ArrowRight,
 } from 'lucide-react';
 import { ApiClient, AuthScreen, AuthUser, Badge, Button, Card, CurrencyCode, CurrencySwitcher, DemoRate, PlaceAutocomplete, ThemeToggle, formatMoney } from '@andiamo/shared-ui';
+import { Landing } from './Landing';
 import { RidesPage } from './pages/RidesPage';
 import { ShareTripPage } from './pages/ShareTripPage';
 import { FoodPage } from './pages/FoodPage';
@@ -37,8 +38,11 @@ export default function App() {
     );
   }
 
+  if (!user && loc.pathname === "/") return <Landing/>;
   if (!user) {
     return (
+      <>
+      <Link className="auth-back" to="/">&larr; ANDIAMO</Link>
       <AuthScreen
         api={api}
         appTitle="Every Journey, One App"
@@ -47,17 +51,19 @@ export default function App() {
           { label: 'Demo Customer (Amina)', email: 'customer@andiamo.demo', password: 'Andiamo@2026' },
         ]}
         onSuccess={(u) => {
+          if(loc.pathname==="/login")navigate("/",{replace:true});
           setUser(u);
           setCurrency((u.preferred_currency as CurrencyCode) || 'BDT');
         }}
       />
+      </>
     );
   }
 
   const logout = async () => {
     await api.request('/auth/logout', { method: 'POST', body: JSON.stringify({ refresh_token: api.getRefreshToken() }) }).catch(() => {});
     api.clearSession();
-    setUser(null);
+    setUser(null);navigate("/");
   };
 
   const primaryMobility = [
@@ -74,15 +80,11 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-ink)] pb-24 md:pb-10">
+    <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-ink)] pb-24 lg:pb-10">
       <header className="sticky top-0 z-30 bg-[var(--color-surface)]/95 backdrop-blur border-b border-[var(--color-line)]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
           <Link to="/" className="flex items-center gap-2.5 no-underline text-[var(--color-ink)] shrink-0">
-            <span className="w-9 h-9 rounded-[12px] bg-[var(--color-primary)] text-white font-display font-bold flex items-center justify-center text-lg">A</span>
-            <div>
-              <span className="font-display font-semibold text-lg leading-none block">ANDIAMO</span>
-              <span className="hidden sm:block text-[10px] uppercase tracking-[0.18em] text-[var(--color-muted)]">Every journey, one app</span>
-            </div>
+            <strong className="brand-name">ANDIAMO</strong>
           </Link>
 
           <nav aria-label="Desktop navigation" className="hidden lg:flex items-center gap-1">
@@ -128,94 +130,22 @@ export default function App() {
       <main className="max-w-6xl mx-auto px-4 py-6">
         <Routes>
           <Route path="/" element={
-            <div className="flex flex-col gap-7">
-              <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                <Card elevated className="lg:col-span-8 flex flex-col justify-between gap-5 border-[var(--color-line)]">
-                  <div>
-                    <Badge tone="oro" className="mb-3">Buongiorno, {user.full_name.split(' ')[0]}</Badge>
-                    <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-tight">Where are we going today?</h1>
-                    <p className="text-sm text-[var(--color-muted)] mt-2 max-w-xl">
-                      One account and one unified wallet across seven mobility, courier, dining, and travel services in Dhaka, Rome, and New York.
-                    </p>
-                  </div>
-                  <div className="flex flex-col gap-3 pt-2">
-                    <div className="max-w-md">
-                      <PlaceAutocomplete
-                        api={api}
-                        placeholder="Where to? Search Dhaka, Rome, or New York..."
-                        onSelect={(pl) => navigate(`/rides?type=car&dest_lat=${pl.lat}&dest_lng=${pl.lng}&dest_name=${encodeURIComponent(pl.name)}`)}
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-2.5">
-                      <Link to="/rides?type=car" className="no-underline"><Button>Book a Ride <ArrowRight className="w-4 h-4" /></Button></Link>
-                      <Link to="/food" className="no-underline"><Button variant="secondary">Order Food</Button></Link>
-                      <Link to="/flights" className="no-underline"><Button variant="ghost">Search Flights</Button></Link>
-                    </div>
-                  </div>
-                </Card>
-
-                <Card elevated tone="primary" className="lg:col-span-4 flex flex-col justify-between gap-4">
-                  <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75 block">Unified Wallet</span>
-                    <div className="font-display text-3xl font-semibold tabular-nums mt-1">
-                      {formatMoney(user.wallet_balance_minor, 'BDT', currency, rates)}
-                    </div>
-                    <p className="text-xs text-white/75 mt-1">Shared across rides, food, parcels, rentals, intercity & flights.</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Link to="/wallet" className="no-underline flex-1">
-                      <Button variant="oro" className="w-full">Manage Wallet</Button>
-                    </Link>
-                    <Link to="/profile" className="no-underline">
-                      <Button variant="ghost" className="bg-white/10 text-white border-white/20 hover:bg-white/20">Promos</Button>
-                    </Link>
-                  </div>
-                </Card>
+            <div className="hub">
+              <section className="start-trip">
+                <p>Hi, {user.full_name.split(' ')[0]}</p>
+                <h1>Where are we going today?</h1>
+                <PlaceAutocomplete api={api} placeholder="Where to?" onSelect={pl=>navigate('/rides?type=car',{state:{destination:pl}})}/>
+                <Link to="/rides?type=car">Book a Ride <ArrowRight size={18}/></Link>
               </section>
-
-              <section aria-label="City Mobility">
-                <h2 className="font-display text-xl font-semibold mb-3">On-Demand Mobility</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {primaryMobility.map((s) => {
-                    const Icon = s.icon;
-                    return (
-                      <Link key={s.label} to={s.to} className="no-underline">
-                        <Card className="h-full hover:border-[var(--color-primary)] transition-all flex items-center gap-4">
-                          <div className="w-12 h-12 rounded-[14px] bg-[var(--color-primary-soft)] text-[var(--color-primary)] flex items-center justify-center shrink-0">
-                            <Icon className="w-6 h-6" strokeWidth={1.75} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="font-display font-semibold text-base text-[var(--color-ink)]">{s.label}</div>
-                            <div className="text-xs text-[var(--color-muted)] mt-0.5">{s.desc}</div>
-                          </div>
-                          <ArrowRight className="w-4 h-4 text-[var(--color-muted)] shrink-0" />
-                        </Card>
-                      </Link>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section aria-label="Delivery and Travel">
-                <h2 className="font-display text-xl font-semibold mb-3">Delivery, Rentals & Travel</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {travelAndDaily.map((s) => {
-                    const Icon = s.icon;
-                    return (
-                      <Link key={s.label} to={s.to} className="no-underline">
-                        <Card className="h-full hover:border-[var(--color-primary)] transition-all flex flex-col gap-3">
-                          <div className="w-10 h-10 rounded-[12px] bg-[var(--color-primary-soft)] text-[var(--color-primary)] flex items-center justify-center">
-                            <Icon className="w-5 h-5" strokeWidth={1.75} />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-sm text-[var(--color-ink)]">{s.label}</div>
-                            <div className="text-xs text-[var(--color-muted)] mt-0.5">{s.desc}</div>
-                          </div>
-                        </Card>
-                      </Link>
-                    );
-                  })}
-                </div>
+              <img className="hub-photo" src="/motion.png" alt="Black sedan on a city street"/>
+              <section className="quick-services"><h2>Services</h2><div>
+                {[...primaryMobility,...travelAndDaily].map(({to,icon:Icon,label,desc})=>
+                  <Link key={label} to={to} title={desc}><span><Icon size={29} strokeWidth={1.7}/></span>{label}</Link>)}
+              </div></section>
+              <section className="balance">
+                <Wallet/><Link to="/wallet"><small>Unified Wallet</small><strong>{formatMoney(user.wallet_balance_minor,'BDT',currency,rates)}</strong></Link>
+                <Link to="/profile">Promos</Link>
+                <Link to="/wallet">Manage Wallet <ArrowRight size={17}/></Link>
               </section>
             </div>
           } />
@@ -233,7 +163,7 @@ export default function App() {
         </Routes>
       </main>
 
-      <nav aria-label="Mobile navigation" className="md:hidden fixed bottom-0 inset-x-0 bg-[var(--color-surface)] border-t border-[var(--color-line)] flex justify-around py-1.5 z-30">
+      <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 inset-x-0 bg-[var(--color-surface)] border-t border-[var(--color-line)] flex justify-around py-1.5 z-30">
         {[
           { to: '/', label: 'Home', icon: Car },
           { to: '/history', label: 'Activity', icon: History },

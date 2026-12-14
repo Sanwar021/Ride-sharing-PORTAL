@@ -1,3 +1,5 @@
+> Historical record. See [current verification](VERIFICATION_REPORT.md) for measured results and open gates.
+
 # ANDIAMO — UI Redesign Verification Report
 
 **Date**: 2026-12-14  

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"strings"
@@ -37,8 +38,8 @@ func computeParcelPrice(distKm float64, sizeTier, speedTier string, weightKg flo
 	} else if sizeTier == "large" {
 		base = 22000
 	}
-	distFee := int64(distKm * 2000)
-	weightFee := int64(weightKg * 1500)
+	distFee := int64(math.Round(distKm*100)) * 20
+	weightFee := int64(math.Round(weightKg*1000)) * 1500 / 1000
 	price := base + distFee + weightFee
 	if speedTier == "express" {
 		price = (price * 140) / 100
@@ -77,10 +78,11 @@ func (h *Handler) Estimate(w http.ResponseWriter, r *http.Request) {
 	if req.WeightKg <= 0 {
 		req.WeightKg = 1
 	}
-	route := h.maps.Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, 28)
+	route := (providers.HaversineMapsProvider{}).Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, 28)
+	guidance := h.maps.Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, 28)
 	price := computeParcelPrice(route.DistanceKm, req.SizeTier, req.SpeedTier, req.WeightKg, req.IsFragile, req.IsInsured)
 	httpx.JSON(w, http.StatusOK, map[string]any{
-		"distance_km": route.DistanceKm, "duration_min": route.DurationMin,
+		"guidance": guidance, "distance_km": route.DistanceKm, "duration_min": route.DurationMin,
 		"price_minor": price, "currency": "BDT",
 	})
 }
@@ -120,7 +122,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		req.PaymentMethod = "wallet"
 	}
 
-	route := h.maps.Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, 28)
+	route := (providers.HaversineMapsProvider{}).Route(r.Context(), providers.LatLng{Lat: req.PickupLat, Lng: req.PickupLng}, providers.LatLng{Lat: req.DropoffLat, Lng: req.DropoffLng}, 28)
 	price := computeParcelPrice(route.DistanceKm, req.SizeTier, req.SpeedTier, req.WeightKg, req.IsFragile, req.IsInsured)
 
 	raw := make([]byte, 4)
@@ -156,7 +158,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = tx.Exec(r.Context(), `INSERT INTO parcel_events (parcel_id, from_status, to_status, actor_id, note) VALUES ($1,'new','created',$2,'Shipment created')`, pid, u.UserID)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 
 	h.hub.BroadcastRoom("driver:dispatch", map[string]any{"type": "parcel_created", "parcel_id": pid, "tracking_code": trackCode})
 	httpx.JSON(w, http.StatusCreated, map[string]any{

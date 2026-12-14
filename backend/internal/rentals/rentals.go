@@ -216,14 +216,20 @@ func (h *Handler) ReturnCar(w http.ResponseWriter, r *http.Request) {
 		refundDep = 0
 	}
 	if refundDep > 0 {
-		_ = h.pay.RefundTx(r.Context(), tx, custID, "rental_dep:"+id, "rental", id, refundDep, "BDT", "Rental security deposit refund")
+		if err := h.pay.RefundTx(r.Context(), tx, custID, "rental_dep:"+id, "rental", id, refundDep, "BDT", "Rental security deposit refund"); err != nil {
+			httpx.Error(w, 500, "refund_failed", "Refund failed. No changes were saved.")
+			return
+		}
 	}
 	finalInv := total - refundDep
 	_, _ = tx.Exec(r.Context(),
 		`UPDATE rentals SET status = 'completed', return_notes = $1, damage_fee_minor = $2, final_invoice_minor = $3, updated_at = now() WHERE id = $4`,
 		req.ReturnNotes, req.DamageFeeMinor, finalInv, id,
 	)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"status": "completed", "deposit_refunded_minor": refundDep, "final_invoice_minor": finalInv,
 	})
@@ -254,8 +260,14 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusConflict, "invalid_transition", "Only reserved rentals can be cancelled")
 		return
 	}
-	_ = h.pay.RefundTx(r.Context(), tx, custID, "rental_cancel:"+id, "rental", id, total, "BDT", "Rental cancellation refund")
+	if err := h.pay.RefundTx(r.Context(), tx, custID, "rental_cancel:"+id, "rental", id, total, "BDT", "Rental cancellation refund"); err != nil {
+		httpx.Error(w, 500, "refund_failed", "Refund failed. No changes were saved.")
+		return
+	}
 	_, _ = tx.Exec(r.Context(), `UPDATE rentals SET status = 'cancelled', updated_at = now() WHERE id = $1`, id)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "cancelled", "refunded_minor": total})
 }

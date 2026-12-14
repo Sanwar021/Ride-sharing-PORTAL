@@ -46,7 +46,7 @@ export const WalletPage: React.FC<{ currency: CurrencyCode; onBalanceChange: (ba
                     <div className="font-medium">{l.description}</div>
                     <div className="text-xs text-[var(--color-muted)]">{l.entry_type} · {new Date(l.created_at).toLocaleString()}</div>
                   </div>
-                  <div className={`font-semibold tabular-nums shrink-0 ${l.entry_type === 'debit' || l.entry_type === 'payout' ? 'text-[var(--color-danger)]' : 'text-[var(--color-success)]'}`}>
+                  <div className={`font-semibold tabular-nums shrink-0 ${l.entry_type === 'debit' || l.entry_type === 'payout' ? 'text-[var(--color-ink)]' : 'text-[var(--color-success)]'}`}>
                     {l.entry_type === 'debit' || l.entry_type === 'payout' ? '-' : '+'}{formatMoney(l.amount_minor, 'BDT', currency)}
                   </div>
                 </div>
@@ -91,7 +91,7 @@ export const HistoryPage: React.FC<{ currency: CurrencyCode }> = ({ currency }) 
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Badge tone="primary">{it.service}</Badge>
-              <Badge tone={it.status === 'cancelled' ? 'danger' : 'neutral'}>{it.status}</Badge>
+              <Badge tone={it.status === 'cancelled' ? 'neutral' : 'neutral'}>{it.status}</Badge>
             </div>
             <div className="font-medium text-sm mt-1 truncate">{it.title}</div>
             <div className="text-xs text-[var(--color-muted)]">{new Date(it.created_at).toLocaleString()}</div>

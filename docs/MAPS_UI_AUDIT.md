@@ -1,3 +1,7 @@
+## Current implementation review
+
+Customer home and ride forms use place selection. Food uses delivery search. Parcels now use place selection and driving previews. Ride polling previously requested a route on every read. Rental, share, driver, admin and kitchen views render maps. Station, airport, branch and courier guidance coverage is incomplete.
+
 # ANDIAMO — Maps & Location Workflow Audit
 
 **Audit Date**: 2026-12-14  

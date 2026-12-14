@@ -43,6 +43,7 @@ func NewHub(allowedOrigins []string, validate AuthValidator, authorize RoomAutho
 		validate:    validate,
 		authorize:   authorize,
 		upgrader: websocket.Upgrader{
+			Subprotocols:    []string{"andiamo.v1"},
 			ReadBufferSize:  1024,
 			WriteBufferSize: 1024,
 			CheckOrigin: func(r *http.Request) bool {
@@ -58,6 +59,9 @@ func NewHub(allowedOrigins []string, validate AuthValidator, authorize RoomAutho
 
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
+	if protocols := websocket.Subprotocols(r); len(protocols) == 2 && protocols[0] == "andiamo.v1" {
+		token = protocols[1]
+	}
 	if token == "" {
 		http.Error(w, "missing token", http.StatusUnauthorized)
 		return

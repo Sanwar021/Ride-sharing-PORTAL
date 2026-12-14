@@ -112,7 +112,7 @@ export class ApiClient {
       if (closed) return;
       const token = this.getAccessToken();
       if (!token) return;
-      ws = new WebSocket(`${WS_BASE}?token=${encodeURIComponent(token)}`);
+      ws = new WebSocket(WS_BASE, ["andiamo.v1", token]);
       ws.onopen = () => {
         onStatus?.(true);
         for (const room of rooms) {

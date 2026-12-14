@@ -32,6 +32,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -57,15 +58,7 @@ func main() {
 	authSvc := auth.NewService(pool, cfg, otpProv)
 
 	var hub *ws.Hub
-	hub = ws.NewHub(cfg.CORSOrigins, authSvc.ValidateToken, func(userID string, roles []string, room string) bool {
-		if strings.HasPrefix(room, "admin:") {
-			return auth.HasRole(roles, "admin")
-		}
-		if strings.HasPrefix(room, "driver:") {
-			return auth.HasRole(roles, "driver") || auth.HasRole(roles, "courier") || auth.HasRole(roles, "admin")
-		}
-		return true
-	})
+	hub = ws.NewHub(cfg.CORSOrigins, authSvc.ValidateToken, roomAccess(pool))
 
 	notifyProv := providers.InAppNotificationProvider{
 		Pool: pool,
@@ -86,7 +79,7 @@ func main() {
 	adminH := admin.NewHandler(pool, payProv)
 
 	r := chi.NewRouter()
-	r.Use(middleware.RealIP)
+	// Local clients connect directly. Do not trust forwarded address headers.
 	r.Use(middleware.Recoverer)
 	r.Use(httpx.SecurityHeaders)
 	r.Use(cors.Handler(cors.Options{
@@ -97,6 +90,7 @@ func main() {
 		MaxAge:           300,
 	}))
 
+	mapsLimiter := httpx.NewRateLimiter(3, 12)
 	authLimiter := httpx.NewRateLimiter(10, 30)
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -110,9 +104,9 @@ func main() {
 		// Public discovery
 		api.Get("/cities", coreH.Cities)
 		api.Get("/places", coreH.Places)
-		api.Get("/maps/diagnostics", coreH.MapsDiagnostics)
-		api.Get("/maps/autocomplete", coreH.MapsAutocomplete)
-		api.Get("/maps/place/{id}", coreH.MapsPlaceDetails)
+		api.With(mapsLimiter.Middleware).Get("/maps/diagnostics", coreH.MapsDiagnostics)
+		api.With(mapsLimiter.Middleware).Get("/maps/autocomplete", coreH.MapsAutocomplete)
+		api.With(mapsLimiter.Middleware).Get("/maps/place/{id}", coreH.MapsPlaceDetails)
 		api.Get("/exchange-rates", coreH.ExchangeRates)
 		api.Get("/rides/share/{token}", ridesH.ShareView)
 		api.Get("/restaurants", foodH.Restaurants)
@@ -164,7 +158,7 @@ func main() {
 			pr.Get("/documents/{id}", coreH.GetDocument)
 
 			// Rides
-			pr.Post("/rides/estimate", ridesH.Estimate)
+			pr.With(mapsLimiter.Middleware).Post("/rides/estimate", ridesH.Estimate)
 			pr.Post("/rides", ridesH.Create)
 			pr.Get("/rides/{id}", ridesH.Get)
 			pr.Post("/rides/{id}/cancel", ridesH.Cancel)
@@ -177,7 +171,7 @@ func main() {
 			pr.Post("/orders/{id}/cancel", foodH.CancelOrder)
 
 			// Parcels
-			pr.Post("/parcels/estimate", parcelsH.Estimate)
+			pr.With(mapsLimiter.Middleware).Post("/parcels/estimate", parcelsH.Estimate)
 			pr.Post("/parcels", parcelsH.Create)
 			pr.Get("/parcels/{id}", parcelsH.Get)
 
@@ -266,4 +260,34 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+}
+
+func roomAccess(pool *pgxpool.Pool) ws.RoomAuthorizer {
+	return func(userID string, roles []string, room string) bool {
+		if room == "admin:live" {
+			return auth.HasRole(roles, "admin")
+		}
+		if room == "driver:dispatch" {
+			return auth.HasRole(roles, "driver") || auth.HasRole(roles, "courier") || auth.HasRole(roles, "admin")
+		}
+		kind, id, ok := strings.Cut(room, ":")
+		if !ok || len(id) != 36 {
+			return false
+		}
+		var query string
+		switch kind {
+		case "ride":
+			query = `SELECT EXISTS(SELECT 1 FROM rides r LEFT JOIN drivers d ON d.id=r.driver_id WHERE r.id=$1 AND (r.customer_id=$2 OR d.user_id=$2))`
+		case "order":
+			query = `SELECT EXISTS(SELECT 1 FROM orders o JOIN restaurants s ON s.id=o.restaurant_id LEFT JOIN drivers d ON d.id=o.courier_id WHERE o.id=$1 AND (o.customer_id=$2 OR d.user_id=$2 OR s.partner_user_id=$2))`
+		case "parcel":
+			query = `SELECT EXISTS(SELECT 1 FROM parcels p LEFT JOIN drivers d ON d.id=p.courier_id WHERE p.id=$1 AND (p.sender_id=$2 OR d.user_id=$2))`
+		default:
+			return false
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var permitted bool
+		return pool.QueryRow(ctx, query, id, userID).Scan(&permitted) == nil && permitted
+	}
 }

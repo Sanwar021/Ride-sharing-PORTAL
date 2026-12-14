@@ -262,10 +262,16 @@ func (h *Handler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if method == "wallet" || method == "card_sim" {
-		_ = h.pay.RefundTx(r.Context(), tx, custID, "order_cancel:"+id, "food", id, total, cur, "Cancelled food order refund")
+		if err := h.pay.RefundTx(r.Context(), tx, custID, "order_cancel:"+id, "food", id, total, cur, "Cancelled food order refund"); err != nil {
+			httpx.Error(w, 500, "refund_failed", "Refund failed. No changes were saved.")
+			return
+		}
 	}
 	_, _ = tx.Exec(r.Context(), `UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = $1`, id)
-	_ = tx.Commit(r.Context())
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.Error(w, 500, "commit_failed", "Could not confirm the transaction. Check your history before retrying.")
+		return
+	}
 	h.hub.BroadcastRoom("order:"+id, map[string]any{"type": "order_status", "order_id": id, "status": "cancelled"})
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "cancelled"})
 }
